@@ -327,3 +327,80 @@ run "shared_plumbing_defaults" {
     error_message = "The default diagnostics workspace should cover workflow 01 and the opt-out should exclude workflow 02."
   }
 }
+
+run "identity_none_gives_no_identity_block" {
+  command = plan
+
+  expect_failures = [check.trigger_access_control_is_visible]
+
+  variables {
+    workflows = {
+      "logic-ldo-uks-tst-05" = {
+        title    = "Recurrence - No identity"
+        identity = { type = "None" }
+      }
+    }
+  }
+
+  assert {
+    condition     = length(azurerm_logic_app_workflow.this["logic-ldo-uks-tst-05"].identity) == 0
+    error_message = "identity = { type = \"None\" } should leave the workflow with no identity block."
+  }
+}
+
+run "rejects_identity_none_with_managed_identity_connections" {
+  command = plan
+
+  expect_failures = [azurerm_logic_app_workflow.this]
+
+  variables {
+    workflows = {
+      "logic-ldo-uks-tst-05" = {
+        title    = "Recurrence - No identity"
+        identity = { type = "None" }
+        connections = {
+          "azuresentinel" = {
+            connection_id         = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-01/providers/Microsoft.Web/connections/conn-sentinel"
+            managed_api_id        = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Web/locations/uksouth/managedApis/azuresentinel"
+            managed_identity_auth = true
+          }
+        }
+        access_control = { trigger = { allowed_ips = ["10.0.0.0/24"] } }
+      }
+    }
+  }
+}
+
+run "rejects_user_assigned_without_identity_ids" {
+  command = plan
+
+  variables {
+    workflows = {
+      "logic-ldo-uks-tst-05" = {
+        title    = "Recurrence - User assigned"
+        identity = { type = "UserAssigned" }
+      }
+    }
+  }
+
+  expect_failures = [var.workflows]
+}
+
+# azurerm takes one identity type on a workflow.
+run "rejects_system_and_user_assigned" {
+  command = plan
+
+  variables {
+    workflows = {
+      "logic-ldo-uks-tst-05" = {
+        title = "Recurrence - Both"
+        identity = {
+          type         = "SystemAssigned, UserAssigned"
+          identity_ids = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-01/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-ldo-uks-tst-01"]
+        }
+      }
+    }
+  }
+
+  expect_failures = [var.workflows]
+}

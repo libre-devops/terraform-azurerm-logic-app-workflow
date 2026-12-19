@@ -49,6 +49,12 @@ What the shell earns:
   mandates.
 - **Access control first-class**: per-plane IP restrictions and AAD open authentication policies
   on the trigger; a `check` flags workflows whose triggers are SAS-only.
+- **A system identity by default**: every workflow gets a system-assigned managed identity unless
+  `identity` is set. `{ type = "None" }` leaves a workflow without one (refused while a connection
+  uses `managed_identity_auth`); `UserAssigned` takes `identity_ids` (name it in
+  `connections_identity_id` too). azurerm takes one identity type on a workflow, so
+  `"SystemAssigned, UserAssigned"` is refused. `identities` maps each workflow to its principal
+  and tenant ids.
 
 The retired Integration Service Environment is deliberately not exposed. The resource group is
 passed by id and parsed.
@@ -91,6 +97,19 @@ module "playbooks" {
   workflows = local.playbooks
 }
 ```
+
+## Upgrading from 5.0.x to 5.1.0
+
+The identity takes the same input shape as every other libre-devops module. The default does not
+change: a workflow that leaves `identity` unset keeps its system-assigned identity, and the plan
+shows no change to it.
+
+- `identity = { type = "None" }` is new and leaves a workflow with no identity. The plan refuses it
+  while one of the workflow's connections has `managed_identity_auth = true`.
+- `identity.type` is now required when `identity` is set, so `identity = {}`, which meant
+  SystemAssigned in 5.0.x, is now refused: leave `identity` unset instead.
+- `identity_ids` is now a list rather than a set; a set still converts without a change.
+- 5.1.0 checks at plan time that `identity_ids` is set for `UserAssigned` and only then.
 
 ## Examples
 

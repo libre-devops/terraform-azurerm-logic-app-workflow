@@ -56,7 +56,10 @@ variable "workflows" {
                   allowed values back to their real JSON types in the definition. Secure types
                   must not set default or allowed_values (their definitions are readable by anyone
                   with Reader).
-      identity    SystemAssigned by default; UserAssigned supported.
+      identity    Unset means SystemAssigned; { type = "None" } leaves the workflow with no
+                  identity (refused when a connection uses managed_identity_auth); UserAssigned
+                  takes identity_ids. azurerm takes one identity type on a workflow, so
+                  "SystemAssigned, UserAssigned" is refused.
       connections API connections for the workflow's managed connectors, keyed by the managed API
                   name the action bodies reference. Generates the entire $connections parameter
                   pair (definition and value: connectionId, connectionName, id, and the
@@ -79,10 +82,11 @@ variable "workflows" {
     enabled = optional(bool, true)
     tags    = optional(map(string))
 
+    # Identity. Unset means SystemAssigned; type "None" means no identity.
     identity = optional(object({
-      type         = optional(string, "SystemAssigned")
-      identity_ids = optional(set(string))
-    }), {})
+      type         = string
+      identity_ids = optional(list(string))
+    }))
 
     parameters = optional(map(object({
       type           = string
@@ -185,7 +189,19 @@ variable "workflows" {
   }
 
   validation {
-    condition     = alltrue([for w in values(var.workflows) : contains(["SystemAssigned", "UserAssigned"], w.identity.type)])
-    error_message = "identity.type must be SystemAssigned or UserAssigned (the workflow resource does not support both at once)."
+    condition = alltrue([
+      for w in values(var.workflows) :
+      w.identity == null || contains(["None", "SystemAssigned", "UserAssigned"], try(w.identity.type, ""))
+    ])
+    error_message = "identity.type must be None, SystemAssigned or UserAssigned (leave identity unset for SystemAssigned). azurerm takes one identity type on a workflow, not both."
+  }
+
+  validation {
+    condition = alltrue([
+      for w in values(var.workflows) : w.identity == null ? true : (
+        strcontains(try(w.identity.type, ""), "UserAssigned") ? length(coalesce(try(w.identity.identity_ids, null), [])) > 0 : length(coalesce(try(w.identity.identity_ids, null), [])) == 0
+      )
+    ])
+    error_message = "identity_ids is required for a UserAssigned identity type and not allowed for None or SystemAssigned."
   }
 }

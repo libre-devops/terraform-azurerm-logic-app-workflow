@@ -9,6 +9,14 @@ locals {
   rg      = provider::azurerm::parse_resource_id(var.resource_group_id)
   rg_name = local.rg.resource_group_name
 
+  # System-assigned unless the caller says otherwise: identity = { type = "None" } opts out.
+  identities = {
+    for k, w in var.workflows : k => (
+      w.identity == null ? { type = "SystemAssigned", identity_ids = tolist(null) } :
+      w.identity.type == "None" ? null : w.identity
+    )
+  }
+
   # Typed parameters split into their two provider-level halves. Inputs arrive as strings (the
   # provider's parameters attribute is a string map anyway); the DEFINITION must carry real JSON
   # types, so defaults and allowed values are converted back per the declared type here.
@@ -108,9 +116,13 @@ resource "azurerm_logic_app_workflow" "this" {
   workflow_version                 = each.value.workflow_version
   logic_app_integration_account_id = each.value.integration_account_id
 
-  identity {
-    type         = each.value.identity.type
-    identity_ids = each.value.identity.identity_ids
+  dynamic "identity" {
+    for_each = local.identities[each.key] == null ? [] : [local.identities[each.key]]
+
+    content {
+      type         = identity.value.type
+      identity_ids = identity.value.identity_ids
+    }
   }
 
   dynamic "access_control" {
@@ -165,6 +177,14 @@ resource "azurerm_logic_app_workflow" "this" {
           }
         }
       }
+    }
+  }
+
+  lifecycle {
+    # A managed identity authenticated connection runs as the workflow's identity.
+    precondition {
+      condition     = local.identities[each.key] != null || !anytrue([for c in values(local.effective_connections[each.key]) : c.managed_identity_auth])
+      error_message = "A connection with managed_identity_auth = true runs as the workflow's managed identity, which identity = { type = \"None\" } rules out. Leave identity unset (or give it a type), or turn managed_identity_auth off."
     }
   }
 }
