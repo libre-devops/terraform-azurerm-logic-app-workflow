@@ -41,39 +41,25 @@ module "law" {
   }
 }
 
-# Our own Sentinel API connection (the estate default; most playbooks share it), created the
-# standard's way: azapi on Microsoft.Web/connections with parameterValueType Alternative for
-# managed identity auth, plus an access policy granting the workflow's identity use of it.
-data "azurerm_managed_api" "sentinel" {
-  name     = "azuresentinel"
-  location = local.location
-}
+# The Sentinel API connection every playbook in the call shares. It authenticates with the
+# workflow's managed identity (parameterValueType Alternative), so it stores no credentials. A
+# Consumption workflow takes a V1 connection and no access policy: the identity reaches it through
+# the $connections connectionProperties block the module generates.
+module "api_connection" {
+  source  = "libre-devops/api-connection/azapi"
+  version = "~> 5.1"
 
-resource "azapi_resource" "sentinel_connection" {
-  type                      = "Microsoft.Web/connections@2016-06-01"
-  name                      = local.conn_name
-  parent_id                 = module.rg.ids[local.rg_name]
-  location                  = local.location
-  tags                      = module.tags.tags
-  schema_validation_enabled = false
+  resource_group_id = module.rg.ids[local.rg_name]
+  location          = local.location
+  tags              = module.tags.tags
 
-  body = {
-    properties = {
-      displayName        = local.conn_name
-      parameterValueType = "Alternative"
-      api = {
-        id = data.azurerm_managed_api.sentinel.id
-      }
+  api_connections = {
+    (local.conn_name) = {
+      managed_api_name     = "azuresentinel"
+      use_managed_identity = true
     }
   }
 }
-
-# NOTE, proven live both ways: V1 connections reject access policies
-# (InvalidApiConnectionAccessPolicy) and Consumption workflows reject V2 connections
-# (WorkflowInvalidApiConnectionV2). So on Consumption there is NO access policy resource at all:
-# managed identity auth flows through the connection's parameterValueType "Alternative" plus the
-# $connections connectionProperties block the module generates. Access policies belong to
-# Standard-hosted logic apps.
 
 # The alert-storm playbook: the workflow shell from this module (typed parameters, hidden-title,
 # diagnostics), content as raw resources below, per the Libre DevOps Logic App standard.
@@ -86,12 +72,12 @@ module "logic_app_workflow" {
 
   diagnostics = { log_analytics_workspace_id = module.law.workspace_ids[local.law_name] }
 
-  # The estate default: one shared Sentinel connection every playbook in the call inherits.
+  # One shared Sentinel connection every playbook in the call inherits.
   shared_connections = {
     "azuresentinel" = {
-      connection_id         = azapi_resource.sentinel_connection.id
+      connection_id         = module.api_connection.api_connection_ids[local.conn_name]
       connection_name       = local.conn_name
-      managed_api_id        = data.azurerm_managed_api.sentinel.id
+      managed_api_id        = module.api_connection.api_connections[local.conn_name].managed_api_id
       managed_identity_auth = true
     }
   }
@@ -198,8 +184,7 @@ resource "azurerm_logic_app_action_custom" "catch_record_notification_failure" {
 
 # ------------------------------------------------------------------------------------------------
 # The detection chain: scheduled query rule counting SecurityIncident volume -> action group ->
-# the workflow's HTTP trigger. First live composition of the monitor-action-group logic_app
-# receiver.
+# the workflow's HTTP trigger, through the monitor-action-group logic_app receiver.
 # ------------------------------------------------------------------------------------------------
 
 module "action_group" {
@@ -226,40 +211,41 @@ module "action_group" {
 
 # The storm detector: incident volume over the window, threshold mirrored into the workflow's
 # parameters so both sides stay in lockstep from one Terraform variable.
-resource "azurerm_monitor_scheduled_query_rules_alert_v2" "alert_storm" {
-  name                = "Alert_storm_-_SecurityIncident_volume_over_threshold"
-  resource_group_name = local.rg_name
-  location            = local.location
-  tags                = module.tags.tags
+module "alerts" {
+  source  = "libre-devops/monitor-alerts/azurerm"
+  version = "~> 5.0"
 
-  description          = "Fires when more than ${var.storm_threshold} Sentinel incidents are created in a ${var.storm_window_minutes} minute window: an alert storm."
-  severity             = 1
-  enabled              = true
-  scopes               = [module.law.workspace_ids[local.law_name]]
-  evaluation_frequency = "PT${var.storm_window_minutes}M"
-  window_duration      = "PT${var.storm_window_minutes}M"
+  resource_group_id = module.rg.ids[local.rg_name]
+  location          = local.location
+  tags              = module.tags.tags
 
-  criteria {
-    query                   = <<-KQL
-      SecurityIncident
-      | summarize IncidentCount = dcount(IncidentNumber)
-    KQL
-    time_aggregation_method = "Total"
-    metric_measure_column   = "IncidentCount"
-    operator                = "GreaterThan"
-    threshold               = var.storm_threshold
-  }
+  scheduled_query_alerts = {
+    "Alert_storm_-_SecurityIncident_volume_over_threshold" = {
+      description          = "Fires when more than ${var.storm_threshold} Sentinel incidents are created in a ${var.storm_window_minutes} minute window: an alert storm."
+      severity             = 1
+      scopes               = [module.law.workspace_ids[local.law_name]]
+      evaluation_frequency = "PT${var.storm_window_minutes}M"
+      window_duration      = "PT${var.storm_window_minutes}M"
 
-  auto_mitigation_enabled = false
+      criteria = {
+        query                   = <<-KQL
+          SecurityIncident
+          | summarize IncidentCount = dcount(IncidentNumber)
+        KQL
+        time_aggregation_method = "Total"
+        metric_measure_column   = "IncidentCount"
+        operator                = "GreaterThan"
+        threshold               = var.storm_threshold
+      }
 
-  # A freshly onboarded Sentinel workspace has no SecurityIncident table until the
-  # SecurityInsights solution provisions it (or the first incident lands), and Azure validates
-  # the KQL against the live workspace schema at rule-create time, so a same-apply rule fails
-  # with "Failed to resolve table or column expression named 'SecurityIncident'" (proven live).
-  skip_query_validation = true
+      action_group_ids = [module.action_group.ids[local.ag_name]]
 
-  action {
-    action_groups = [module.action_group.ids[local.ag_name]]
+      # A freshly onboarded Sentinel workspace has no SecurityIncident table until the
+      # SecurityInsights solution provisions it (or the first incident lands), and Azure validates
+      # the KQL against the workspace schema when the rule is created, so a rule in the same apply
+      # skips that validation.
+      skip_query_validation = true
+    }
   }
 
   depends_on = [module.law]

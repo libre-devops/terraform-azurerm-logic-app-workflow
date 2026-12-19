@@ -15,9 +15,9 @@
 # Complete example
 
 The alert-storm playbook, end to end: a Sentinel-onboarded workspace (purge with delete --force on
-teardown), our own Sentinel API connection (azapi, parameterValueType Alternative, access policy
-for the workflow identity) as the single shared estate connection, typed parameters
-(threshold/webhook/retries, zero hardcoded values), a scheduled query rule counting
+teardown), a Sentinel API connection from `libre-devops/api-connection/azapi` (managed identity
+auth) as the single shared connection, typed parameters (threshold/webhook/retries, zero
+hardcoded values), a scheduled query rule from `libre-devops/monitor-alerts/azurerm` counting
 SecurityIncident volume, an action group whose logic app receiver fires the workflow's HTTP
 trigger with the common alert schema, and content meeting the playbook quality bar: verbose names,
 a description on every action, an explicit exponential retryPolicy on the notification POST, and
@@ -40,7 +40,6 @@ with `just e2e complete`, which applies the stack then always destroys it.
 
 | Name | Version |
 | ---- | ------- |
-| <a name="provider_azapi"></a> [azapi](#provider\_azapi) | 2.10.0 |
 | <a name="provider_azurerm"></a> [azurerm](#provider\_azurerm) | 5.16.0 |
 
 ## Modules
@@ -48,6 +47,8 @@ with `just e2e complete`, which applies the stack then always destroys it.
 | Name | Source | Version |
 | ---- | ------ | ------- |
 | <a name="module_action_group"></a> [action\_group](#module\_action\_group) | libre-devops/monitor-action-group/azurerm | ~> 5.0 |
+| <a name="module_alerts"></a> [alerts](#module\_alerts) | libre-devops/monitor-alerts/azurerm | ~> 5.0 |
+| <a name="module_api_connection"></a> [api\_connection](#module\_api\_connection) | libre-devops/api-connection/azapi | ~> 5.1 |
 | <a name="module_law"></a> [law](#module\_law) | libre-devops/log-analytics-workspace/azurerm | ~> 5.0 |
 | <a name="module_logic_app_workflow"></a> [logic\_app\_workflow](#module\_logic\_app\_workflow) | ../../ | n/a |
 | <a name="module_rg"></a> [rg](#module\_rg) | libre-devops/rg/azurerm | ~> 5.0 |
@@ -57,13 +58,10 @@ with `just e2e complete`, which applies the stack then always destroys it.
 
 | Name | Type |
 | ---- | ---- |
-| [azapi_resource.sentinel_connection](https://registry.terraform.io/providers/Azure/azapi/latest/docs/resources/resource) | resource |
 | [azurerm_logic_app_action_custom.catch_record_notification_failure](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/logic_app_action_custom) | resource |
 | [azurerm_logic_app_action_custom.compose_storm_summary](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/logic_app_action_custom) | resource |
 | [azurerm_logic_app_action_custom.try_notify_oncall](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/logic_app_action_custom) | resource |
 | [azurerm_logic_app_trigger_http_request.storm_detected](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/logic_app_trigger_http_request) | resource |
-| [azurerm_monitor_scheduled_query_rules_alert_v2.alert_storm](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/monitor_scheduled_query_rules_alert_v2) | resource |
-| [azurerm_managed_api.sentinel](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/data-sources/managed_api) | data source |
 
 ## Inputs
 

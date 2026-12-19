@@ -15,9 +15,9 @@
 # Complete example
 
 The alert-storm playbook, end to end: a Sentinel-onboarded workspace (purge with delete --force on
-teardown), our own Sentinel API connection (azapi, parameterValueType Alternative, access policy
-for the workflow identity) as the single shared estate connection, typed parameters
-(threshold/webhook/retries, zero hardcoded values), a scheduled query rule counting
+teardown), a Sentinel API connection from `libre-devops/api-connection/azapi` (managed identity
+auth) as the single shared connection, typed parameters (threshold/webhook/retries, zero
+hardcoded values), a scheduled query rule from `libre-devops/monitor-alerts/azurerm` counting
 SecurityIncident volume, an action group whose logic app receiver fires the workflow's HTTP
 trigger with the common alert schema, and content meeting the playbook quality bar: verbose names,
 a description on every action, an explicit exponential retryPolicy on the notification POST, and

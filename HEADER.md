@@ -87,8 +87,8 @@ module "playbooks" {
 
   shared_connections = {
     "azuresentinel" = {
-      connection_id         = azapi_resource.sentinel_connection.id
-      managed_api_id        = data.azurerm_managed_api.sentinel.id
+      connection_id         = module.api_connection.api_connection_ids["conn-sentinel-ldo-uks-prd-001"]
+      managed_api_id        = module.api_connection.api_connections["conn-sentinel-ldo-uks-prd-001"].managed_api_id
       managed_identity_auth = true
     }
   }
@@ -116,8 +116,9 @@ shows no change to it.
 - [`examples/minimal`](./examples/minimal) - one shell plus the standard's content shape: a
   recurrence trigger and a Compose action proving `@parameters()` end to end.
 - [`examples/complete`](./examples/complete) - the alert-storm playbook: a Sentinel-onboarded
-  workspace, our own Sentinel API connection (azapi, managed identity auth) as the shared estate
-  default, a scheduled query rule counting incident volume, an action group whose logic app
+  workspace, a Sentinel API connection (`libre-devops/api-connection/azapi`, managed identity
+  auth) shared by every workflow, a scheduled query rule (`libre-devops/monitor-alerts/azurerm`)
+  counting incident volume, an action group whose logic app
   receiver fires the workflow's HTTP trigger, and content with verbose names, descriptions on
   every action, an explicit exponential retry policy, and a Scope try/catch.
 

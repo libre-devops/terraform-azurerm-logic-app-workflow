@@ -5,7 +5,7 @@ output "action_group_ids" {
 
 output "storm_rule_id" {
   description = "The scheduled query rule detecting the storm."
-  value       = azurerm_monitor_scheduled_query_rules_alert_v2.alert_storm.id
+  value       = module.alerts.scheduled_query_alert_ids["Alert_storm_-_SecurityIncident_volume_over_threshold"]
 }
 
 output "workflow_ids" {
